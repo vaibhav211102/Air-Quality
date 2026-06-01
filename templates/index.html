@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirQ Dashboard</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+
+<!-- ── Loader ── -->
+<div class="loader-overlay" id="loaderOverlay">
+  <div class="loader-ring"></div>
+  <p class="loader-text">Loading Air Quality Data…</p>
+</div>
+
+<!-- ── Header ── -->
+<header class="header">
+  <div class="brand">
+    <span class="brand-icon">🌍</span>
+    <span class="brand-name">AirQ<span class="brand-accent"> Dashboard</span></span>
+  </div>
+
+  <div class="header-center">
+    <div class="refresh-bar">
+      <span class="refresh-dot" id="refreshDot"></span>
+      <span id="lastUpdatedText">Loading…</span>
+      <div class="refresh-progress-track">
+        <div class="refresh-progress-fill" id="refreshProgressFill"></div>
+      </div>
+      <button type="button" class="refresh-btn" id="refreshBtn" onclick="manualRefresh()" title="Refresh now">↻</button>
+    </div>
+  </div>
+
+  <div class="header-right">
+    <span class="aqi-label" id="aqiLabel">—</span>
+    <div class="status-pill" id="statusPill">
+      <span class="status-dot"></span>
+      <span id="statusText">Connecting…</span>
+    </div>
+  </div>
+</header>
+
+<!-- ── Main ── -->
+<main class="main">
+
+  <!-- Stat Cards -->
+  <section class="stats-row">
+    <div class="stat-card" id="sc-records">
+      <div class="stat-icon">📋</div>
+      <div class="stat-value" id="totalRecords">0</div>
+      <div class="stat-label">Total Records</div>
+    </div>
+    <div class="stat-card" id="sc-countries">
+      <div class="stat-icon">🌐</div>
+      <div class="stat-value" id="totalCountries">0</div>
+      <div class="stat-label">Countries</div>
+    </div>
+    <div class="stat-card" id="sc-avg">
+      <div class="stat-icon">💨</div>
+      <div class="stat-value" id="globalAvg">0</div>
+      <div class="stat-label">Global Avg AQI</div>
+    </div>
+    <div class="stat-card" id="sc-model">
+      <div class="stat-icon">🤖</div>
+      <div class="stat-value" id="modelStatus">—</div>
+      <div class="stat-label">ML Model</div>
+    </div>
+  </section>
+
+  <!-- Search -->
+  <section class="search-section">
+    <div class="search-wrapper">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="searchInput" class="search-input"
+             placeholder="Search a country…" autocomplete="off" />
+      <div class="search-spinner hidden" id="searchSpinner"></div>
+      <button type="button" class="search-clear hidden" id="searchClear" onclick="clearSearch()">✕</button>
+    </div>
+    <ul class="autocomplete-list" id="autocompleteList"></ul>
+
+    <!-- Recent searches -->
+    <div class="history-row" id="historyRow"></div>
+  </section>
+
+  <!-- Country Detail -->
+  <section class="country-detail hidden" id="countryDetail">
+
+    <div class="country-header">
+      <div class="country-title-block">
+        <h2 id="countryName">—</h2>
+        <p id="countryMeta" class="country-meta">—</p>
+      </div>
+      <div class="country-header-actions">
+        <div class="category-badge" id="categoryBadge">—</div>
+        <button type="button" class="compare-toggle-btn" id="compareToggle" onclick="toggleCompare()">
+          ⚖️ Compare
+        </button>
+      </div>
+    </div>
+
+    <!-- Inline Compare Search -->
+    <div class="compare-search-bar hidden" id="compareSearchBar">
+      <span class="compare-vs">vs.</span>
+      <input type="text" id="compareInput" class="compare-input"
+             placeholder="Type another country…" autocomplete="off" />
+      <ul class="autocomplete-list" id="compareAutocompleteList"></ul>
+    </div>
+
+    <!-- Skeleton while loading -->
+    <div class="skeleton-grid" id="skeletonGrid">
+      <div class="skeleton-card"><div class="skeleton h60"></div><div class="skeleton h20 mt8 w60"></div></div>
+      <div class="skeleton-card"><div class="skeleton h60"></div><div class="skeleton h20 mt8 w80"></div></div>
+      <div class="skeleton-card"><div class="skeleton h60"></div><div class="skeleton h20 mt8 w70"></div></div>
+      <div class="skeleton-card"><div class="skeleton h60"></div><div class="skeleton h20 mt8 w50"></div></div>
+    </div>
+
+    <!-- Real Content Grid -->
+    <div class="detail-grid hidden" id="detailGrid">
+
+      <!-- Gauge -->
+      <div class="detail-card gauge-card">
+        <h3 class="card-title">AQI Gauge</h3>
+        <div class="gauge-wrap">
+          <canvas id="gaugeChart"></canvas>
+          <div class="gauge-center-text">
+            <div class="gauge-value" id="gaugeValue">—</div>
+            <div class="gauge-unit"  id="gaugeUnit">avg value</div>
+          </div>
+        </div>
+        <div class="gauge-scale" id="gaugeScale"></div>
+      </div>
+
+      <!-- Weather -->
+      <div class="detail-card">
+        <h3 class="card-title">☁️ Weather Conditions</h3>
+        <div class="weather-grid" id="weatherGrid"></div>
+      </div>
+
+      <!-- Category Breakdown -->
+      <div class="detail-card">
+        <h3 class="card-title">📊 Category Breakdown</h3>
+        <div class="chart-inner"><canvas id="breakdownChart"></canvas></div>
+      </div>
+
+      <!-- ML Prediction -->
+      <div class="detail-card ml-card">
+        <h3 class="card-title">🤖 ML Prediction</h3>
+        <div id="mlNoModel" class="ml-warning hidden">
+          ⚠️ No trained model found. Run <code>air_quality.py</code> first.
+        </div>
+        <div id="mlContent"></div>
+      </div>
+
+    </div>
+
+    <!-- Comparison Result -->
+    <div class="compare-result hidden" id="compareResult">
+      <h3 class="compare-title" id="compareTitle">Country Comparison</h3>
+      <div class="compare-cards" id="compareCards"></div>
+      <div class="chart-card compare-chart-card">
+        <h3 class="card-title">Weather Comparison</h3>
+        <div class="chart-inner-lg"><canvas id="compareChart"></canvas></div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- Global Overview -->
+  <section class="overview-section" id="overviewSection">
+    <div class="section-header">
+      <h2 class="section-title">🌏 Global Overview</h2>
+      <span class="section-updated" id="sectionUpdated"></span>
+    </div>
+
+    <div class="overview-grid">
+      <div class="chart-card">
+        <h3 class="card-title">AQI Category Distribution</h3>
+        <div class="chart-inner"><canvas id="categoryChart"></canvas></div>
+      </div>
+
+      <div class="chart-card">
+        <div class="ranking-header">
+          <h3 class="card-title" id="rankingTitle">Top 10 Cleanest Countries</h3>
+          <div class="toggle-group">
+            <button type="button" class="toggle-btn active" id="btnBest"  onclick="showRanking('best')">✅ Best</button>
+            <button type="button" class="toggle-btn"         id="btnWorst" onclick="showRanking('worst')">⚠️ Worst</button>
+          </div>
+        </div>
+        <div class="chart-inner"><canvas id="rankingChart"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Data Explorer ── -->
+  <section class="explorer-section" id="explorerSection">
+    <div class="section-header">
+      <h2 class="section-title">🔬 Data Explorer</h2>
+      <span class="explorer-count" id="explorerCount"></span>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="explorer-filters">
+      <div class="explorer-search-wrap">
+        <span class="explorer-search-icon">🔍</span>
+        <input type="text" id="deCountryFilter" class="explorer-search-input"
+               placeholder="Filter by country…" autocomplete="off" />
+      </div>
+      <select id="deCategoryFilter" class="explorer-select" title="Filter by AQI category">
+        <option value="">All Categories</option>
+      </select>
+      <select id="dePerPage" class="explorer-select" title="Rows per page">
+        <option value="10">10 rows</option>
+        <option value="25" selected>25 rows</option>
+        <option value="50">50 rows</option>
+      </select>
+      <button type="button" class="de-action-btn chart-toggle-btn" id="deChartToggle"
+              onclick="toggleExplorerChart()" title="Show category distribution chart">
+        📊 Chart
+      </button>
+      <button type="button" class="de-action-btn export-btn" id="deExportBtn"
+              onclick="exportCSV()" title="Download filtered data as CSV">
+        ⬇ Export CSV
+      </button>
+    </div>
+
+    <!-- Explorer Distribution Chart (hidden by default) -->
+    <div class="explorer-chart-wrap hidden" id="explorerChartWrap">
+      <canvas id="explorerDistChart"></canvas>
+    </div>
+
+    <!-- Table -->
+    <div class="explorer-table-wrap">
+      <table class="explorer-table" id="explorerTable">
+        <thead id="explorerThead"></thead>
+        <tbody id="explorerTbody">
+          <tr><td colspan="10" class="explorer-loading">Loading data…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination -->
+    <div class="explorer-pagination" id="explorerPagination"></div>
+  </section>
+
+  <!-- ── World AQI Map ── -->
+  <section class="map-section" id="mapSection">
+    <div class="section-header">
+      <h2 class="section-title">🗺️ World AQI Map</h2>
+      <span class="map-subtitle">Average AQI per country — hover to inspect</span>
+    </div>
+    <div class="map-card">
+      <div id="worldMap"></div>
+      <div class="map-legend" id="mapLegend"></div>
+      <div class="map-loading" id="mapLoading">🌍 Loading map data…</div>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script src="/static/js/main.js"></script>
+</body>
+</html>
