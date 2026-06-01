@@ -798,4 +798,9 @@ if __name__ == "__main__":
     threading.Thread(target=_open_browser, daemon=True).start()
 
     print(f"\n  Dashboard  ->  {URL}\n")
-    app.run(debug=False, port=PORT, use_reloader=False)
+
+    try:
+        from waitress import serve
+        serve(app, host="127.0.0.1", port=PORT, threads=4)
+    except ImportError:
+        app.run(debug=False, port=PORT, use_reloader=False)

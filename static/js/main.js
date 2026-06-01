@@ -1104,10 +1104,65 @@ async function initWorldMap() {
       fetch(GEOJSON_URL).then(r => { if (!r.ok) throw new Error('GeoJSON fetch failed'); return r.json(); }),
     ]);
 
+    // GeoJSON ADMIN name → our normalized dataset name
+    const GEO_ALIAS = {
+      'united states of america':               'united states',
+      'russian federation':                     'russia',
+      'viet nam':                               'vietnam',
+      'lao pdr':                                'laos',
+      'democratic republic of the congo':       'democratic republic of congo',
+      'republic of congo':                      'congo',
+      'united republic of tanzania':            'tanzania',
+      'tanzania, united republic of':           'tanzania',
+      'syrian arab republic':                   'syria',
+      'iran (islamic republic of)':             'iran',
+      'korea, republic of':                     'south korea',
+      "democratic people's republic of korea":  'north korea',
+      'republic of korea':                      'south korea',
+      "côte d'ivoire":                          'ivory coast',
+      "cote d'ivoire":                          'ivory coast',
+      'czechia':                                'czech republic',
+      'bolivia (plurinational state of)':       'bolivia',
+      'venezuela (bolivarian republic of)':     'venezuela',
+      'taiwan, province of china':              'taiwan',
+      'taiwan':                                 'taiwan',
+      'north macedonia':                        'macedonia',
+      'republic of serbia':                     'serbia',
+      'timor-leste':                            'east timor',
+      'eswatini':                               'swaziland',
+      'cabo verde':                             'cape verde',
+      'sao tome and principe':                  'são tomé and príncipe',
+      'guinea-bissau':                          'guinea-bissau',
+      'brunei darussalam':                      'brunei',
+      'moldova, republic of':                   'moldova',
+      'republic of moldova':                    'moldova',
+      'palestina':                              'palestine',
+      'state of palestine':                     'palestine',
+      'west bank':                              'palestine',
+      'hong kong s.a.r.':                       'hong kong',
+      'macao s.a.r':                            'macao',
+      'falkland islands':                       'falkland islands (malvinas)',
+      'republic of south africa':               'south africa',
+      'central african republic':               'central african republic',
+    };
+
     // Build lookup: lowercase name → data
     const lookup = {};
     for (const [name, aqi] of Object.entries(mapData.countries)) {
       lookup[name.toLowerCase()] = { aqi, cat: mapData.categories[name] };
+    }
+
+    // Smart resolve: tries exact → alias → substring
+    function resolveName(geoName) {
+      const low = geoName.toLowerCase();
+      if (lookup[low]) return lookup[low];
+      const alias = GEO_ALIAS[low];
+      if (alias && lookup[alias]) return lookup[alias];
+      // substring: if our data name appears inside GeoJSON name or vice versa
+      for (const key of Object.keys(lookup)) {
+        if (low.includes(key) || key.includes(low)) return lookup[key];
+      }
+      return null;
     }
 
     // Init Leaflet
@@ -1123,8 +1178,7 @@ async function initWorldMap() {
 
     // Choropleth layer
     function style(feature) {
-      const name  = (feature.properties.ADMIN || '').toLowerCase();
-      const entry = lookup[name];
+      const entry = resolveName(feature.properties.ADMIN || '');
       if (!entry) return { fillColor: '#dde6f2', weight: 0.6, color: '#c8d6ea', fillOpacity: 0.55 };
       return {
         fillColor:   aqiCategoryColor(entry.cat),
@@ -1136,7 +1190,7 @@ async function initWorldMap() {
 
     function onEach(feature, layer) {
       const name  = (feature.properties.ADMIN || '');
-      const entry = lookup[name.toLowerCase()];
+      const entry = resolveName(name);
       const tip   = entry
         ? `<strong>${name}</strong><br>Avg AQI: <b>${entry.aqi}</b><br>
            <span style="color:${aqiCategoryColor(entry.cat)};font-weight:700">${entry.cat}</span>`
